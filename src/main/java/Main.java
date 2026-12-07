@@ -1,7 +1,6 @@
 import dao.PacienteDAO;
 import io.javalin.Javalin;
 import model.Paciente;
-import util.ApiTokenAuthenticator;
 import util.ValidadorOWASP;
 import java.sql.SQLException;
 import java.util.Map;
@@ -9,29 +8,34 @@ import java.util.Map;
 public class Main {
     public static void main(String[] args) {
         PacienteDAO dao = new PacienteDAO();
-        ApiTokenAuthenticator authenticator = ApiTokenAuthenticator.fromEnvironment();
-        String host = System.getenv().getOrDefault("API_HOST", "127.0.0.1");
+
+        // Lee el puerto asignado por Render/Railway (o usa 8080 en local)
+        int port = Integer.parseInt(System.getenv().getOrDefault("PORT", "8080"));
+        // Lee la URL de Netlify desde variable de entorno (o usa localhost en local)
+        String frontendUrl = System.getenv().getOrDefault("FRONTEND_URL", "http://localhost:5173");
 
         Javalin app = Javalin.create(config -> {
-            // OWASP: CORS restringido únicamente al origen de tu frontend React
+            // OWASP: CORS restringido únicamente a localhost y a tu dominio de Netlify
             config.bundledPlugins.enableCors(cors -> {
-                cors.addRule(it -> it.allowHost("http://localhost:5173"));
+                cors.addRule(it -> {
+                    it.allowHost("http://localhost:5173");
+                    if (!"http://localhost:5173".equals(frontendUrl)) {
+                        it.allowHost(frontendUrl);
+                    }
+                });
             });
             // Límite máximo de tamaño de petición (previene ataques DoS por payload gigante)
             config.http.maxRequestSize = 10_000L; // 10 KB
-        }).start(host, 8080);
+        }).start("0.0.0.0", port);
 
         // Cabeceras básicas de seguridad HTTP
         app.before(ctx -> {
             ctx.header("X-Content-Type-Options", "nosniff");
             ctx.header("X-Frame-Options", "DENY");
-            if (!"OPTIONS".equalsIgnoreCase(ctx.method().toString())
-                    && !authenticator.isAuthorized(ctx.header("Authorization"))) {
-                ctx.header("WWW-Authenticate", "Bearer");
-                ctx.status(401).json(Map.of("error", "Autenticación requerida."));
-                ctx.skipRemainingHandlers();
-            }
         });
+
+        // Endpoint de salud para verificar que el servidor está vivo en la nube
+        app.get("/", ctx -> ctx.json(Map.of("estado", "API CESFAM operativa")));
 
         // GET: Listar pacientes
         app.get("/api/pacientes", ctx -> {
@@ -54,7 +58,6 @@ public class Main {
                 dao.insertar(nuevo);
                 ctx.status(201).json(Map.of("mensaje", "Paciente registrado correctamente"));
             } catch (SQLException e) {
-                // Código 23505 en PostgreSQL significa violación de restricción UNIQUE (RUT duplicado)
                 if ("23505".equals(e.getSQLState())) {
                     ctx.status(409).json(Map.of("error", "El RUT ya se encuentra registrado en el sistema."));
                 } else {
