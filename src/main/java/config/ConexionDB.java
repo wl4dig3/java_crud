@@ -10,23 +10,24 @@ public class ConexionDB {
 
     private static final Properties properties = new Properties();
 
-    // Carga las propiedades una sola vez cuando se invoca la clase
     static {
         try (InputStream input = ConexionDB.class.getClassLoader().getResourceAsStream("config.properties")) {
-            if (input == null) {
-                throw new RuntimeException("No se encontró el archivo config.properties en src/main/resources");
+            if (input != null) {
+                properties.load(input);
             }
-            properties.load(input);
         } catch (Exception e) {
-            throw new RuntimeException("Error al leer config.properties", e);
+            System.out.println("Aviso: Usando variables de entorno del servidor.");
         }
     }
 
     public static Connection obtenerConexion() throws SQLException {
-        return DriverManager.getConnection(
-                properties.getProperty("db.url"),
-                properties.getProperty("db.user"),
-                properties.getProperty("db.password")
-        );
+        String url = System.getenv("DB_URL") != null ? System.getenv("DB_URL") : properties.getProperty("db.url");
+        String user = System.getenv("DB_USER") != null ? System.getenv("DB_USER") : properties.getProperty("db.user");
+        String pass = System.getenv("DB_PASSWORD") != null ? System.getenv("DB_PASSWORD") : properties.getProperty("db.password");
+
+        if (url == null || user == null || pass == null) {
+            throw new SQLException("Faltan credenciales de base de datos (DB_URL, DB_USER, DB_PASSWORD).");
+        }
+        return DriverManager.getConnection(url, user, pass);
     }
 }
